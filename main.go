@@ -261,22 +261,30 @@ func openRemote(c config) (remote, error) {
 func (r remote) run(ctx context.Context, command string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	session, err := r.client.NewSession()
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer session.Close()
-	var out bytes.Buffer
-	session.Stdout = &out
-	if err := session.Start(command); err != nil {
-		return nil, err
+	// Opening a channel can also hang when an agent changes network routes.
+	type reply struct {
+		data []byte
+		err  error
 	}
-	done := make(chan error, 1)
-	go func() { done <- session.Wait() }()
+	done := make(chan reply, 1)
+	go func() {
+		session, err := r.client.NewSession()
+		if err != nil {
+			done <- reply{err: err}
+			return
+		}
+		defer session.Close()
+		data, err := session.Output(command)
+		done <- reply{data, err}
+	}()
 	select {
-	case err := <-done:
-		return out.Bytes(), err
+	case result := <-done:
+		return result.data, result.err
 	case <-ctx.Done():
+		_ = r.client.Close()
 		return nil, ctx.Err()
 	}
 }

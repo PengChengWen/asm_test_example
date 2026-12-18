@@ -272,6 +272,33 @@ func (b *edge) element(ctx context.Context, selector string) (string, error) {
 	return b.session + "/element/" + url.PathEscape(result.ID), err
 }
 
+// Only use the Portal's own visible retry link, once per authenticated session.
+func (b *edge) retryAgentWake(parent context.Context, portal *url.URL) string {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	if err := b.checkOrigin(ctx, portal); err != nil {
+		return "Portal 地址已改变或页面已关闭，未重试唤醒"
+	}
+	var result string
+	err := b.call(ctx, http.MethodPost, b.session+"/execute/sync", map[string]any{
+		"script": `
+const text = document.body?.innerText || '';
+if (text.includes('请手动重启小助手')) return 'Portal 提示需要重启小助手';
+if (text.includes('请重启电脑')) return 'Portal 提示需要重启电脑';
+const link = document.querySelector('a#ui-access-evoke-wake-up');
+if (!link || !link.getClientRects().length || getComputedStyle(link).visibility !== 'visible') {
+  return text.includes('唤醒小助手失败') ? 'Portal 提示唤醒小助手失败' : 'Portal 未显示小助手唤醒重试入口';
+}
+link.click();
+return '已通过 Portal 重试唤醒小助手，等待 ASM 安检结果';`,
+		"args": []string{},
+	}, &result)
+	if err != nil {
+		return "无法读取 Portal 唤醒状态"
+	}
+	return result
+}
+
 func authArgs(p authProfile) []string {
 	if p.reenter {
 		return []string{p.OptionLabel, "reenter"}

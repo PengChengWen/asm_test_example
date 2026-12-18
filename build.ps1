@@ -14,7 +14,7 @@ try {
     Copy-Item -LiteralPath 'config.example.json','cases.csv','ASM-认证与准入验收.md','README.md' -Destination dist
     $packageFiles = @(
         'all.go','all_test.go','setup.go','portal_api.go','windows_flow.go','flow_test.go','admin.go','auth.go', 'defaults.go', 'device.go', 'driver.go', 'edge.go', 'main.go', 'negative.go', 'observe.go',
-        'preflight.go', 'users.go', 'register.go',
+        'preflight.go', 'users.go', 'register.go', 'register_test.go', 'installer.go', 'installer_windows.go', 'installer_other.go', 'installer_test.go',
         'secrets.go', 'secrets_windows.go', 'secrets_other.go', 'ui.go', 'ui.html',
         'defaults_test.go', 'device_test.go', 'edge_test.go', 'main_test.go', 'negative_test.go',
         'assisted_test.go','admin_test.go','admission_test.go', 'preflight_test.go', 'ui_test.go',

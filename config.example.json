@@ -21,7 +21,7 @@
   "sshUser": "root",
   "sshKnownHosts": "",
   "sshPasswordEnv": "ASM_SSH_PASSWORD",
-  "logDirectory": "/opt/SJRJ/InG/data/tmp/logs",
+  "logDirectory": "/opt/SJRJ/InG/tmp/logs",
   "testIpPath": "/opt/SJRJ/InG/asm/sbin/testIp",
   "versionFile": "/opt/SJRJ/InG/etc/version.ini",
   "nacLogName": "nacserviced.log",
@@ -37,6 +37,9 @@
   "localUserPasswordEnv": "ASM_TEST_USER_PASSWORD",
   "localUserRole": "",
   "localUserDepartment": "",
+  "registerDepartment": "",
+  "registerRealName": "测试用户",
+  "skipRegisterAudit": false,
   "pollSeconds": 5,
   "timeoutSeconds": 900,
   "authProfiles": {

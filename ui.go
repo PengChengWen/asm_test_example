@@ -65,6 +65,9 @@ type uiConfig struct {
 	LocalCreate          bool   `json:"localCreate"`
 	LocalUserRole        string `json:"localUserRole"`
 	LocalUserDepartment  string `json:"localUserDepartment"`
+	RegisterDepartment   string `json:"registerDepartment"`
+	RegisterRealName     string `json:"registerRealName"`
+	SkipRegisterAudit    bool   `json:"skipRegisterAudit"`
 	ADUser               string `json:"adUser"`
 	ADLogin              string `json:"adLogin"`
 	ADOption             string `json:"adOption"`
@@ -113,6 +116,7 @@ func viewOf(c config) uiConfig {
 		VersionFile: c.VersionFile, PollSeconds: c.PollSeconds, TimeoutSeconds: c.TimeoutSeconds,
 		LocalUser: local.Username, LocalOption: local.OptionLabel, LocalCreate: local.CreateLocalUser,
 		LocalUserRole: c.LocalUserRole, LocalUserDepartment: c.LocalUserDepartment,
+		RegisterRealName: c.RegisterRealName, RegisterDepartment: c.RegisterDepartment, SkipRegisterAudit: c.SkipRegisterAudit,
 		ADUser: ad.Username, ADLogin: ad.LoginUsername, ADOption: ad.OptionLabel,
 		FeishuUser: feishu.Username, FeishuOption: feishu.OptionLabel,
 		NACLogName: c.NACLogName, TASLogName: c.TASLogName, BrokerLogName: c.BrokerLogName,
@@ -150,6 +154,9 @@ func (v uiConfig) apply(c config) config {
 	c.VersionFile = strings.TrimSpace(v.VersionFile)
 	c.LocalUserRole = strings.TrimSpace(v.LocalUserRole)
 	c.LocalUserDepartment = strings.TrimSpace(v.LocalUserDepartment)
+	c.RegisterDepartment = strings.TrimSpace(v.RegisterDepartment)
+	c.RegisterRealName = strings.TrimSpace(v.RegisterRealName)
+	c.SkipRegisterAudit = v.SkipRegisterAudit
 	if name := strings.TrimSpace(v.NACLogName); name != "" {
 		c.NACLogName = name
 	}
@@ -337,14 +344,78 @@ func (s *uiServer) handlePage(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(uiPage))
 }
 
+// Only use explicitly provisioned IP pins. Never learn trust from a network response.
+func serverPins(configPath string) map[string]string {
+	pins := map[string]string{}
+	dir := filepath.Join(filepath.Dir(configPath), "certs")
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		host := strings.TrimSuffix(f.Name(), ".pem")
+		if f.Type().IsRegular() && host != f.Name() && net.ParseIP(host) != nil {
+			pins[host] = filepath.Join(dir, f.Name())
+		}
+	}
+	return pins
+}
+
+func syncServer(c *config, before config, pins map[string]string) error {
+	host, _ := splitAddress(c.SSHAddress)
+	old, _ := splitAddress(before.SSHAddress)
+	if net.ParseIP(host) == nil {
+		return nil
+	}
+	changed := old != host
+	replace := func(raw *string) error {
+		u, err := portalAddress(*raw)
+		if err != nil {
+			return err
+		}
+		if u.Hostname() != host {
+			changed = true
+			if port := u.Port(); port != "" {
+				u.Host = net.JoinHostPort(host, port)
+			} else if strings.Contains(host, ":") {
+				u.Host = "[" + host + "]"
+			} else {
+				u.Host = host
+			}
+			*raw = u.String()
+		}
+		return nil
+	}
+	if err := replace(&c.AdminURL); err != nil {
+		return err
+	}
+	if err := replace(&c.PortalURL); err != nil {
+		return err
+	}
+	for id, p := range c.AuthProfiles {
+		if p.PortalURL != "" {
+			if err := replace(&p.PortalURL); err != nil {
+				return err
+			}
+			c.AuthProfiles[id] = p
+		}
+	}
+	if (changed || c.AdminCAFile == "") && c.AdminCAFile == before.AdminCAFile {
+		c.AdminCAFile = pins[host]
+	}
+	return nil
+}
+
 func (s *uiServer) handleState(w http.ResponseWriter, r *http.Request) {
 	c := baseConfig(s.configPath)
 	s.mu.Lock()
 	saved := s.secrets.names()
 	running := s.job != nil && !s.job.snapshot(0).done
+	jobID := ""
+	if running {
+		jobID = s.job.id
+	}
 	s.mu.Unlock()
 	writeJSON(w, map[string]any{
-		"config": viewOf(c),
+		"config":     viewOf(c),
+		"serverPins": serverPins(s.configPath),
 		"secrets": map[string]bool{
 			"ASM_ADMIN_PASSWORD":     saved["ASM_ADMIN_PASSWORD"],
 			"ASM_SSH_PASSWORD":       saved["ASM_SSH_PASSWORD"],
@@ -353,6 +424,7 @@ func (s *uiServer) handleState(w http.ResponseWriter, r *http.Request) {
 			"ASM_AD_TEST_PASSWORD":   saved["ASM_AD_TEST_PASSWORD"],
 		},
 		"running": running,
+		"jobId":   jobID,
 	})
 }
 
@@ -397,7 +469,11 @@ func (s *uiServer) handleConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "配置内容无法解析："+err.Error())
 		return
 	}
-	c, err := mergeUIConfig(baseConfig(s.configPath), request.Config)
+	before := baseConfig(s.configPath)
+	c, err := mergeUIConfig(before, request.Config)
+	if err == nil && len(request.Config) > 0 {
+		err = syncServer(&c, before, serverPins(s.configPath))
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -431,7 +507,7 @@ func (s *uiServer) handleConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "凭据保存失败："+err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "secrets": saved})
+	writeJSON(w, map[string]any{"ok": true, "secrets": saved, "config": viewOf(c)})
 }
 
 func (s *uiServer) handleClearSecret(w http.ResponseWriter, r *http.Request) {
@@ -483,7 +559,7 @@ func (s *uiServer) handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 	request.Mode = strings.TrimSpace(request.Mode)
 	switch request.Mode {
-	case "all", "apply-scene", "auth-api", "local-api", "local", "scene", "readiness", "preflight", "driver", "deploy", "check", "authenticate", "observe", "suite", "create-user":
+	case "all", "apply-scene", "auth-api", "local-api", "local", "scene", "readiness", "preflight", "driver", "install", "deploy", "check", "authenticate", "observe", "suite", "create-user":
 	default:
 		writeError(w, http.StatusBadRequest, "不支持的模式："+request.Mode)
 		return
@@ -542,15 +618,23 @@ func (s *uiServer) handleJobStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Connection", "keep-alive")
 
-	sent := 0
+	sent, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
+	if sent < 0 || sent > len(job.snapshot(0).lines) {
+		sent = 0
+	}
+	heartbeat := time.Now().Add(10 * time.Second)
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		state := job.snapshot(sent)
-		for _, line := range state.lines {
-			fmt.Fprintf(w, "data: %s\n\n", strings.ReplaceAll(line, "\n", " "))
+		for i, line := range state.lines {
+			fmt.Fprintf(w, "id: %d\ndata: %s\n\n", sent+i+1, strings.ReplaceAll(line, "\n", " "))
 		}
 		sent += len(state.lines)
+		if time.Now().After(heartbeat) {
+			fmt.Fprint(w, ": keep-alive\n\n")
+			heartbeat = time.Now().Add(10 * time.Second)
+		}
 		if state.done {
 			payload, _ := json.Marshal(map[string]any{
 				"code": state.code, "dir": state.dir, "url": state.url,

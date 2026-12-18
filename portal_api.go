@@ -22,6 +22,8 @@ import (
 )
 
 type portalAPI struct {
+	agentPrefix   string
+	specialAgent  bool
 	client        *http.Client
 	origin, token string
 	key           *rsa.PublicKey
@@ -93,6 +95,8 @@ func openPortalAPI(ctx context.Context, c config, p authProfile) (*portalAPI, er
 	if e != nil {
 		return nil, e
 	}
+	_ = json.Unmarshal(info["winClientNameStr"], &a.agentPrefix)
+	a.specialAgent = truthy(info["SpecialInstall"])
 	var key string
 	json.Unmarshal(info["pubKey"], &key)
 	block, _ := pem.Decode([]byte(key))

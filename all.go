@@ -113,11 +113,7 @@ func runAll(ctx context.Context, c config, r *report) {
 		}
 	}
 	createScene(ctx, c, r)
-	if s, err := deviceState(ctx, c); err == nil && s.InstallClient {
-		r.add("CLI-02", "全新安装", "BLOCKED", "本机已安装，保留现有客户端，另行验证在线和版本")
-	} else {
-		installAgent(ctx, c, r)
-	}
+	installAgent(ctx, c, r, logs)
 	fmt.Fprintln(console, "[3/6] AD 域认证、安检和两轮准入")
 	if p.CreateLocalUser {
 		r.add("API-01", "账号保护", "BLOCKED", "全部用例使用已有本地账号，请关闭认证前自动创建选项")
@@ -148,7 +144,11 @@ func runAll(ctx context.Context, c config, r *report) {
 	fmt.Fprintln(console, "[4/6] 本地 HTTP 接口认证")
 	runWindows(ctx, c, "auth-api", r)
 	if !passed(r, "API-01") || !passed(r, "AUTH-01") || !passed(r, "ENV-09") {
-		sceneCheck(ctx, c, r)
+		if passed(r, "AUTH-01") {
+			sceneCheck(ctx, c, r)
+		} else {
+			r.add("SCN-03", "场景与终端安全域", "BLOCKED", "本地认证未完成，无法核验认证后的场景与安全域")
+		}
 		deploy(ctx, c, r)
 		terminalCheck(ctx, c, "pass", r)
 		return
@@ -257,19 +257,41 @@ func runPhase(ctx context.Context, c config, logs remote, p authProfile, baselin
 	seen := map[string]bool{}
 	ready := false
 	if logs.client != nil {
+		fmt.Fprintf(console, "%s 正在读取 %s 下的 TAS、EventBroker 日志位置及七天快照基线\n", id, c.LogDirectory)
 		day, de := serverDay(ctx, logs)
+		if de != nil && ctx.Err() == nil {
+			fmt.Fprintln(console, "读取服务器时间失败，重新建立 SSH 日志连接")
+			fresh, err := openRemote(c)
+			if err == nil {
+				defer fresh.client.Close()
+				logs = fresh
+				day, de = serverDay(ctx, logs)
+			} else {
+				de = err
+			}
+		}
 		dates = []string{day}
 		var te, be error
-		tas, te = logs.cursor(ctx, path.Join(c.LogDirectory, c.TASLogName))
-		broker, be = logs.cursor(ctx, path.Join(c.LogDirectory, c.BrokerLogName))
+		if de == nil {
+			tas, te = logs.cursor(ctx, path.Join(c.LogDirectory, c.TASLogName))
+			broker, be = logs.cursor(ctx, path.Join(c.LogDirectory, c.BrokerLogName))
+		}
 		if de == nil && te == nil && be == nil {
 			_, e = snapshot(ctx, c, p, dates, seen, true, nil)
 			ready = e == nil
 		}
+		if !ready {
+			fmt.Fprintf(console, "%s 日志或快照基线不可用，继续检查入网。日期=%v TAS=%v EventBroker=%v 快照=%v\n", id, de, te, be, e)
+		}
 	}
+	fmt.Fprintf(console, "%s 正在检查当前会话和 testIp，准备浏览器认证\n", id)
 	runWindows(ctx, c, mode, r)
 	if !r.has("SCN-03") {
-		sceneCheck(ctx, c, r)
+		if passed(r, id) {
+			sceneCheck(ctx, c, r)
+		} else {
+			r.add("SCN-03", "场景与终端安全域", "BLOCKED", "本轮未确认新的认证会话，无法核验认证后的场景与安全域")
+		}
 	}
 	if !r.has("CLI-01") {
 		deploy(ctx, c, r)

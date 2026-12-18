@@ -2,16 +2,10 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"time"
 )
 
 func sceneID(ctx context.Context, c config) (string, error) {
@@ -102,47 +96,4 @@ func verifyScene(ctx context.Context, c config, r *report, id, label string) {
 		}
 	}
 	r.add("SCN-01", label, "PASS", fmt.Sprintf("%s，ID=%s，仅设备 %s，已禁用，%v", c.SceneName, id, c.DeviceID, c.ExpectedScene))
-}
-
-func installAgent(ctx context.Context, c config, r *report) {
-	fail := func(s string) { r.add("CLI-02", "安装客户端", "BLOCKED", s) }
-	status, e := deviceState(ctx, c)
-	if e != nil || status.InstallClient || status.AgentVersion != "" {
-		fail("设备状态未知或已安装，跳过安装")
-		return
-	}
-	if !filepath.IsAbs(c.InstallerPath) || !strings.EqualFold(filepath.Ext(c.InstallerPath), ".exe") || len(c.InstallerSHA256) != 64 {
-		fail("请填写本机 EXE 安装包绝对路径和 SHA256")
-		return
-	}
-	f, e := os.Open(c.InstallerPath)
-	if e != nil {
-		fail(e.Error())
-		return
-	}
-	defer f.Close()
-	hash := sha256.New()
-	_, e = io.Copy(hash, f)
-	if e != nil || !strings.EqualFold(fmt.Sprintf("%x", hash.Sum(nil)), c.InstallerSHA256) {
-		fail("安装包摘要不匹配")
-		return
-	}
-	if e = exec.CommandContext(ctx, c.InstallerPath, c.InstallerArgs...).Run(); e != nil {
-		fail(e.Error())
-		return
-	}
-	for {
-		s, e := deviceState(ctx, c)
-		if e == nil && s.InstallClient && s.Online && s.AgentVersion != "" {
-			v, msg := deployVerdict(s, c.ExpectedAgentVersion)
-			r.add("CLI-02", "安装后上线与版本", v, msg)
-			return
-		}
-		select {
-		case <-ctx.Done():
-			fail("未等到安装后上线")
-			return
-		case <-time.After(time.Duration(c.PollSeconds) * time.Second):
-		}
-	}
 }

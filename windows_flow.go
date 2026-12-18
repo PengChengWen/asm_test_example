@@ -143,7 +143,7 @@ func runWindows(ctx context.Context, c config, mode string, r *report) {
 		createScene(ctx, c, r)
 		return
 	case "install":
-		installAgent(ctx, c, r)
+		installAgent(ctx, c, r, remote{})
 		return
 	}
 	method, label := "AUTH-01", "本地密码认证"
@@ -216,6 +216,7 @@ func runWindows(ctx context.Context, c config, mode string, r *report) {
 	if mode == "local" && denied && c.negativeUser != "" {
 		checkRejection(ctx, c, p, r)
 	}
+	var browser *edge
 	if mode == "local-api" || mode == "auth-api" {
 		if p.CreateLocalUser {
 			c.Username = p.Username
@@ -237,46 +238,139 @@ func runWindows(ctx context.Context, c config, mode string, r *report) {
 		r.add("API-01", "Portal 接口提交", "PASS", "设备 ID="+c.DeviceID+"，auth/index 返回成功，等待新会话")
 	} else {
 		c.localSecret = ""
+		fmt.Fprintf(console, "%s 正在启动 Edge 并选择 Portal 认证方式「%s」\n", method, p.OptionLabel)
 		b, err := authenticatePortal(ctx, c, p, method, r)
 		if err != nil {
 			r.add(method, label, "BLOCKED", err.Error())
 			return
 		}
 		defer b.close()
+		browser = b
 	}
 	authWait := time.Now().Add(60 * time.Second)
 	authenticated := false
 	var authTime string
+	var wakeAfter time.Time
+	var wakeAttempted bool
+	var checkSent bool
+	var checkDeadline time.Time
+	var checkSession onlineSession
+	var sceneSeen string
+	lastCheck := "尚未读取安检状态"
+	wakeResult := ""
 	defer func() {
 		if mode != "auth-api" && ctx.Err() == nil {
-			sceneCheck(ctx, c, r)
+			if r.has("AUD-01") && !passed(r, "AUD-01") {
+				r.add("SCN-03", "场景与终端安全域", "BLOCKED", "审核未完成，暂不能核对放行后的安全域")
+			} else if authenticated {
+				sceneCheck(ctx, c, r)
+			} else {
+				r.add("SCN-03", "场景与终端安全域", "BLOCKED", "本轮未确认新的认证会话，无法核验认证后的场景与安全域")
+			}
 			deploy(ctx, c, r)
 			terminalCheck(ctx, c, "pass", r)
 		}
 	}()
+	nextProgress := time.Now()
 	for {
 		ss, err := currentSession(ctx, c)
 		if authenticated && err == nil && (ss.AuthTime != authTime || !ss.matches(p)) {
-			r.add("NAC-03", "准入变化", "BLOCKED", "认证会话已经改变，本轮停止采样")
-			return
+			if checkSent && time.Now().Before(checkDeadline) && ss.UserName == "" && !ss.Allowed {
+				select {
+				case <-ctx.Done():
+					r.add("NAC-03", "安检后会话", "BLOCKED", "未等到安检后会话")
+					return
+				case <-time.After(time.Second):
+				}
+				continue
+			}
+			if checkSent && time.Now().Before(checkDeadline) && refreshedByCheck(ss, checkSession, p) {
+				fmt.Fprintln(console, "安检触发同一设备和账号重新认证，核验新会话", ss.AuthTime)
+				authTime = ss.AuthTime
+				checkDeadline = time.Time{}
+			} else {
+				r.add("NAC-03", "准入变化", "BLOCKED", "认证会话已经改变，本轮停止采样")
+				return
+			}
 		}
 		fresh := err == nil && ss.matches(p) && ss.AuthTime != "" && (old.AuthTime == "" || ss.AuthTime > old.AuthTime)
 		if !authenticated && time.Now().After(authWait) {
+			if fresh && browser != nil {
+				r.add(method, label, "PASS", p.Username+"，已确认新会话 "+ss.AuthTime)
+				r.add("REG-01", "设备注册", "BLOCKED", fmt.Sprintf("尚未稳定命中注册场景，当前 %s，预期 %s，未提交", ss.Scope.Scene, c.ExpectedSceneID))
+				return
+			}
 			r.add(method, label, "BLOCKED", "60 秒内未确认匹配的新会话，请核对认证方式、账号和凭据")
 			return
 		}
 		if fresh && !authenticated {
+			if browser != nil && (ss.Scope.Scene == "" || ss.Scope.Scene == "0" || (c.ExpectedSceneID != "" && ss.Scope.Scene != c.ExpectedSceneID) || sceneSeen != ss.Scope.Scene) {
+				if sceneSeen != ss.Scope.Scene {
+					fmt.Fprintf(console, "等待注册前场景稳定，当前 %s，预期 %s\n", ss.Scope.Scene, c.ExpectedSceneID)
+				}
+				sceneSeen = ss.Scope.Scene
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Second):
+				}
+				continue
+			}
 			authenticated = true
 			authTime = ss.AuthTime
 			r.add(method, label, "PASS", p.Username+"，"+old.AuthTime+" → "+ss.AuthTime)
+			if browser != nil {
+				if !enrollDevice(ctx, browser, c, p, ss, r) {
+					r.add("NAC-03", "准入变化", "BLOCKED", "设备注册或审核未完成，详见 REG-01 和 AUD-01")
+					return
+				}
+				wakeAfter = time.Now().Add(8 * time.Second)
+				continue // Refresh the session after registration before checking access.
+			}
 		}
 		if fresh && mode == "auth-api" {
 			return
+		}
+		if mode != "auth-api" && !time.Now().Before(nextProgress) {
+			nextProgress = time.Now().Add(12 * time.Second)
+			if err != nil {
+				fmt.Fprintln(console, method, "查询当前会话失败", err)
+			} else if fresh {
+				state, stateErr := deviceState(ctx, c)
+				if stateErr != nil {
+					lastCheck = "安检状态查询失败：" + stateErr.Error()
+				} else {
+					lastCheck = fmt.Sprintf("安检=%s，时间=%s，客户端在线=%t", state.CheckText, state.CheckTime, state.Online)
+					if browser != nil && !wakeAttempted && time.Now().After(wakeAfter) && state.SourceKnown && state.InstallClient && state.Online && (state.CheckDot == "no" || state.CheckText == "未进行安检" || (state.CheckDot == "success" && state.CheckTime < authTime)) {
+						wakeAttempted = true
+						if e := requestAgentCheck(ctx, c, p, ss, browser); e != nil {
+							wakeResult = "，设备安检请求未确认：" + e.Error() + "，" + browser.retryAgentWake(ctx, u)
+						} else {
+							wakeResult = "，ASM 已受理本机安检请求，等待终端回报"
+							checkSent = true
+							checkDeadline = time.Now().Add(45 * time.Second)
+							checkSession = ss
+						}
+						fmt.Fprintln(console, method, strings.TrimPrefix(wakeResult, "，"))
+					}
+				}
+				if now, pe := networkPolicy(ctx, c); pe == nil {
+					policy = now
+				} else {
+					policy = "查询失败"
+				}
+				fmt.Fprintf(console, "%s 已认证，等待安检和放行，%s，%s，testIp=%s\n", method, ss.Scope.String(), lastCheck, policy)
+			} else if !fresh {
+				fmt.Fprintln(console, method, "等待匹配的新会话")
+			}
 		}
 		if fresh && ss.Allowed {
 			policy, e = networkPolicy(ctx, c)
 			if e == nil && policy == "ALLOW" {
 				state, err := deviceState(ctx, c)
+				if err == nil {
+					lastCheck = fmt.Sprintf("安检=%s，时间=%s，客户端在线=%t", state.CheckText, state.CheckTime, state.Online)
+				}
 				if err == nil && state.CheckDot == "success" && state.CheckTime != "" && state.CheckTime >= ss.AuthTime {
 					r.add("NAC-04", "认证后 testIp", "PASS", addr+" ALLOW，源 IP 已放行")
 					if denied {
@@ -296,11 +390,37 @@ func runWindows(ctx context.Context, c config, mode string, r *report) {
 			if mode == "auth-api" {
 				return
 			}
-			r.add("NAC-03", "准入变化", "BLOCKED", "未同时确认新会话、本次安检通过和放行。最后 testIp="+policy)
+			r.add("NAC-03", "准入变化", "BLOCKED", "未同时确认新会话、本次安检通过和放行。最后 testIp="+policy+"，"+lastCheck+wakeResult)
 			return
 		case <-time.After(time.Duration(c.PollSeconds) * time.Second):
 		}
 	}
+}
+
+func refreshedByCheck(now, previous onlineSession, p authProfile) bool {
+	return now.matches(p) && now.AuthType == previous.AuthType && now.AuthTime > previous.AuthTime && now.Scope.Scene == previous.Scope.Scene
+}
+
+func requestAgentCheck(ctx context.Context, c config, p authProfile, session onlineSession, b *edge) error {
+	if !positiveID.MatchString(c.DeviceID) || !localIP(c.SourceIP) {
+		return errors.New("设备或源 IP 无效")
+	}
+	state, err := registrationState(ctx, b, c, p, session)
+	if err != nil {
+		return err
+	}
+	if state != "1" {
+		return errors.New("审核未生效")
+	}
+	raw, err := adminPOST(ctx, c, "/backend/api/old-api", map[string]string{"tradecode": "device_check", "mod": "networkinfo", "tradetype": "normal", "device_id": c.DeviceID})
+	if err != nil {
+		return err
+	}
+	var reply struct{ Code json.RawMessage }
+	if json.Unmarshal(raw, &reply) != nil || rawText(reply.Code) != "0" {
+		return errors.New("未确认安检请求成功")
+	}
+	return nil
 }
 
 func checkRejection(ctx context.Context, c config, p authProfile, r *report) {

@@ -16,7 +16,7 @@ const (
 	defaultExpectedVersion = "6.0.6039.4770"
 	defaultSSHAddress      = "172.20.29.126:22"
 	defaultSSHUser         = "root"
-	defaultLogDirectory    = "/opt/SJRJ/InG/data/tmp/logs"
+	defaultLogDirectory    = "/opt/SJRJ/InG/tmp/logs"
 	defaultPortalURL       = "http://172.20.29.126/access/ui/index.html?index_redirec=1&ascid=11:11:11:11:11:11&basip=clean&isAuth=1"
 	defaultTestIPPath      = "/opt/SJRJ/InG/asm/sbin/testIp"
 	defaultVersionFile     = "/opt/SJRJ/InG/etc/version.ini"

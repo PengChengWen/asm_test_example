@@ -254,3 +254,29 @@ func TestAuthProfilesSyncFromUI(t *testing.T) {
 		t.Fatalf("视图回读不一致：%+v", view)
 	}
 }
+
+func TestSwitchServer(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "certs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "certs", "192.0.2.2.pem")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pins := serverPins(filepath.Join(dir, "config.local.json"))
+	c := config{SSHAddress: "192.0.2.1:22", AdminURL: "https://192.0.2.1:8443", PortalURL: "http://192.0.2.1:81/access/?x=a%2Fb", AdminCAFile: "old.pem", AuthProfiles: map[string]authProfile{"AUTH-03": {PortalURL: "https://192.0.2.1/login"}}}
+	old := c
+	c.SSHAddress = "192.0.2.2:22"
+	if err := syncServer(&c, old, pins); err != nil {
+		t.Fatal(err)
+	}
+	if c.AdminCAFile != path || c.AdminURL != "https://192.0.2.2:8443" || c.PortalURL != "http://192.0.2.2:81/access/?x=a%2Fb" || c.AuthProfiles["AUTH-03"].PortalURL != "https://192.0.2.2/login" {
+		t.Fatal("incomplete server switch")
+	}
+	old = c
+	c.SSHAddress = "192.0.2.3:22"
+	if err := syncServer(&c, old, pins); err != nil || c.AdminCAFile != "" {
+		t.Fatal("retained stale pin", err)
+	}
+}

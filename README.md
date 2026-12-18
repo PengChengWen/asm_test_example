@@ -4,13 +4,31 @@
 
 ## 一键执行
 
+切换「服务器 IP」时，管理端和 Portal 地址会保留协议、端口、路径及查询参数并替换主机。将已核验的管理端服务器证书放在配置文件同级的 `certs/<服务器IP>.pem`，例如 `certs/192.0.2.10.pem`。切换时自动匹配文件，执行时校验证书内容和有效期。找不到对应文件时使用系统信任链。设备编号、部门、场景和账号可能因服务器而异，执行前请核对。
+
 双击 asm-test.exe，填写配置后点击“开始执行”。命令行等价入口为 .\asm-test.exe -mode all -config config.local.json。切到单项后用“仅执行当前项”调试。主按钮始终执行整套流程。
 
 - 全部用例使用已有本地测试账号进行正向认证。另建一个随机 asmtest- 临时账号，申请有效期四小时，用于重名与错误密码验证。请填写角色和部门。不要勾选单项认证的自动创建账号选项。
-- 配置 sceneName、scenePriority 和 expectedScene。首次创建禁用测试场景，后续回读同名场景，不改动生效策略。已安装客户端时保留现有安装，未安装且配置了安装包时执行安装。
+- 配置 sceneName、scenePriority 和 expectedScene。首次创建禁用测试场景，后续回读同名场景，不改动生效策略。未安装客户端时会从当前 ASM 自动下载并尝试静默安装。
 - 勾选“本地入网前退出同名账号”才会主动断开同名测试会话，验证阻断和重新放行。认证前后采用 networkTest，按同一设备、账号和会话检查两轮自然准入计算。需正确配置 SSH 及日志才能验证服务端事件链，建议超时 900 秒。
 - 结果按检查项统计，环境检查、认证阶段和周期采样都会记录。未具备独立身份、外设、扫码或不合规环境的用例会列出阻塞原因。一键执行会先验证已配置的 AD 域账号，再验证本地账号并保留本地会话。飞书继续使用单项或批量执行入口。
 - 自签证书环境填写管理端证书 PEM 路径。更换服务器时同步核对管理地址、Portal、SSH、证书及设备和场景 ID。
+
+### 设备注册与审核
+
+AD 或本地浏览器认证建立新会话后，程序读取设备注册状态。未注册时通过当前 Portal 会话提交注册表单。设备注册部门留空时沿用所属部门，设备使用人默认为“测试用户”。重名部门请填写完整路径或部门 ID。可在配置文件中补充 `registerPhone`、`registerEmail` 和 `registerRemark`。
+
+待审核时核对设备编号、源 IP、账号、认证时间、场景及申请中的姓名和部门，再通过管理端提交限时 4 小时的审核申请。选择“仅提交注册，保留人工审核”时保留待审状态。已注册设备不重复登记。报告用 REG-01 和 AUD-01 分别记录两步，回读已注册状态后继续检查安检与放行。
+
+注册前等待本机命中预期场景。设备处于重注册状态时也会提交表单。若 ASM 对已审核设备免审，报告会标明无需人工审核，不重复审批。已注册且安检未上报时，浏览器流程可通过管理端的设备检查功能向本机下发一次安检。该操作可能重新认证，并按 ASM 行为解除扫码绑定。仅在下发后 45 秒内接续同账号、同认证来源、同设备、同场景的新会话。最终仍须核对本次安检时间和网络放行结果。
+
+### 客户端自动安装
+
+“开始执行”和“客户端安装”均会核对设备与本机源 IP，检查 Windows 进程、卸载注册表以及 ASM 的安装记录。发现已有安装时跳过全新安装，整套流程仍会核对实际在线状态与版本。
+
+默认留空 `installerPath` 和 `installerSHA256`。程序读取 Portal 的 `winClientNameStr` 和 `SpecialInstall`，从同一服务器下载对应的普通或特殊安装包。通过已验证主机密钥的 SSH 读取服务器下载目录中对应文件的 SHA256。校验失败、下载重定向或地址不一致时停止安装。Windows 返回错误 740 时，测试台会为已校验的安装程序请求 UAC 授权。确认后等待安装退出并核验上线，取消时记录阻塞。程序不会自动重启终端。
+
+默认传入 `/S`，识别到 Inno Setup 标记时改用 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`。这些参数是否适用取决于实际发行包，可用 `installerArgs` 数组指定厂商参数。安装完成后等待当前 ASM 上报已安装、在线及版本，受 `timeoutSeconds` 限制。显式填写本地 EXE 绝对路径时仍须提供对应 SHA256。
 
 ### AD 域认证
 
@@ -35,7 +53,7 @@
 | .\asm-test.exe -mode create-user | 新建 asmtest- 前缀账号并回读。配置未占用的用户名、角色和部门，后台方式申请四小时有效期。 |
 | .\asm-test.exe -mode apply-scene | 新建仅匹配指定设备的禁用测试场景，回读六项配置及范围。填写 asmtest- 开头的 sceneName 和未占用的 scenePriority（101 至 1999）。不会替换现有生效策略。 |
 | .\asm-test.exe -mode scene | 只读核验生效场景和当前终端命中的域。 |
-| .\asm-test.exe -mode install | 仅在未安装的测试机运行。填写本机 installerPath、installerSHA256 以及供应商支持的 installerArgs 参数数组，确保具备安装权限。安装后轮询上线及版本。 |
+| .\asm-test.exe -mode install | 自动获取当前 ASM 安装包，校验后静默安装，并轮询上线及版本。 |
 | .\asm-test.exe -mode deploy | 核验已有安装和在线状态。 |
 | .\asm-test.exe -mode check -expect pass | 核对本次安检汇总、明细、放行状态。反向用例使用 -expect fail。 |
 
@@ -87,7 +105,7 @@ SSH 密码、管理员密码、管理端令牌、本地账号密码与 AD 密码
 |---|---|---|
 | 管理端地址 | `https://172.20.29.126:8443` | 与示例配置一致，换环境时改这一项 |
 | SSH 地址、账号 | `172.20.29.126:22`、`root` | 只填主机名时自动补 `:22` |
-| 服务端路径 | `/opt/SJRJ/InG/data/tmp/logs`、`/opt/SJRJ/InG/asm/sbin/testIp`、`/opt/SJRJ/InG/etc/version.ini` | 三类日志名分别是 `nacserviced.log`、`tas-serviced.log`、`eventbroker.log` |
+| 服务端路径 | `/opt/SJRJ/InG/tmp/logs`、`/opt/SJRJ/InG/asm/sbin/testIp`、`/opt/SJRJ/InG/etc/version.ini` | 三类日志名分别是 `nacserviced.log`、`tas-serviced.log`、`eventbroker.log` |
 | 环境变量名 | `ASM_ADMIN_PASSWORD`、`ASM_ADMIN_TOKEN`、`ASM_SSH_PASSWORD`、`ASM_CLIENT_TOKEN`、`ASM_TEST_USER_PASSWORD`、`ASM_AD_TEST_PASSWORD` | 只是变量名，实际值在 `secrets.json` |
 | 认证方式名称 | `用户名密码`、`AD域`、`飞书认证` | 对应 Portal 上显示的名称 |
 | 端口与时限 | 目标端口 `445`、轮询 `5` 秒、超时 `900` 秒 | 目标端口仅用于可达性探测 |
@@ -131,7 +149,7 @@ AD 负向用例会消耗一次域账号的失败登录计数。若域策略会�
 
 ## 客户端部署与安检
 
-`deploy` 读取设备当前状态与基本信息，要求小助手已安装（`InstallClient`）、`AgentVersion` 非空且与 `expectedAgentVersion` 一致（未配置则只记录实际值）、设备在线。未安装时判定为阻塞，安装动作仍由测试人员按场景执行。
+`deploy` 只读核验安装标记、在线状态和版本。需要自动安装时使用 `install` 或 `all`。
 
 `check` 读取安检汇总（`success`/`fault`/`false`/`no`）、策略名称、安检时间与逐项结果，并在配置了 `sourceIp` 时核对源 IP 放行状态。`fault` 与 `false` 都算不通过；`no` 表示尚未安检，按阻塞处理。期望与实测不一致、汇总与明细矛盾、源 IP 放行状态与期望不符都判为失败。
 

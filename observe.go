@@ -147,7 +147,27 @@ func observe(parent context.Context, r remote, c config, result *report, automat
 		fmt.Fprintf(console, "请在已打开的 Portal 完成 %s 认证，进入应放行阶段后自动继续检查。\n", label)
 	}
 	if automate && !negative {
-		enrollDevice(ctx, browser, c, result)
+		wait, stop := context.WithTimeout(ctx, 60*time.Second)
+		var active onlineSession
+		err := waitFor(wait, func() error {
+			var err error
+			active, err = currentSession(wait, c)
+			if err != nil {
+				return err
+			}
+			if !active.matches(profile) || active.AuthTime <= baselineSession.AuthTime {
+				return fmt.Errorf("未确认本轮新会话")
+			}
+			return nil
+		})
+		stop()
+		if err != nil {
+			result.add("REG-01", "设备注册", "BLOCKED", err.Error())
+			return
+		}
+		if !enrollDevice(ctx, browser, c, profile, active, result) {
+			return
+		}
 	}
 	monitorAdmission(ctx, r, c, result, profile, baselineSession, tas, broker, dates, seen, time.Duration(c.PollSeconds)*time.Second)
 }
@@ -175,9 +195,14 @@ func monitorAdmission(ctx context.Context, r admissionSource, c config, result *
 	var acked = map[string]bool{}
 	var verifiedCycles, resolvedEventCount int
 	var logFailure, snapshotError, lastCheck, previousCheck string
+	nextProgress := time.Now().Add(20 * time.Second)
 	poll := time.NewTicker(interval)
 	defer poll.Stop()
 	for ctx.Err() == nil {
+		if result.Mode == "all" && !time.Now().Before(nextProgress) {
+			fmt.Fprintf(console, "等待准入复核：周期 %d/2，已匹配快照=%t，TAS 事件已确认=%t\n", verifiedCycles, authUUID != "", matchedEvent(authUUID, tasEvents, acked) != "")
+			nextProgress = time.Now().Add(20 * time.Second)
+		}
 		if networkDropped(disconnected) {
 			result.add("NAC-02", "周期中连通性", "FAIL", "T0 后指定终端探测失去连通性")
 			break
