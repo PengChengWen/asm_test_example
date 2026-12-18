@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASM 认证与准入测试台</title>
+<style>
+  :root{
+    --bg:#f5f7f9; --panel:#fff; --line:#e2e6eb; --text:#1b2027; --muted:#5d6875;
+    --brand:#1f6feb; --ok:#1a7f37; --bad:#cf222e; --warn:#9a6700;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  header{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:14px;padding:12px 22px;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+  .brand{font-weight:650;font-size:15.5px;letter-spacing:.01em}
+  .brand small{display:block;font-weight:400;font-size:11.5px;color:var(--muted);letter-spacing:0}
+  .spacer{flex:1}
+  .state{font-size:12px;color:var(--muted);min-height:18px}
+  .state.err{color:var(--bad)}
+  .state.ok{color:var(--ok)}
+  main{display:grid;grid-template-columns:minmax(340px,400px) minmax(0,1fr);gap:18px;padding:18px 22px 48px;align-items:start}
+  @media (max-width:1000px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:15px 15px 4px;margin-bottom:14px}
+  .card h2{margin:0 0 12px;font-size:12.5px;font-weight:650;color:var(--muted);letter-spacing:.04em}
+  .field{margin-bottom:12px}
+  .field:last-child{margin-bottom:14px}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  input,select{width:100%;padding:8px 10px;border:1px solid #d4dae1;border-radius:7px;background:#fff;font:inherit;font-size:13px;color:var(--text)}
+  input:focus,select:focus{outline:2px solid rgba(31,111,235,.22);outline-offset:0;border-color:var(--brand)}
+  input[type=password]{letter-spacing:.05em}
+  input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:-1px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grid3{display:grid;grid-template-columns:1.2fr .8fr .8fr;gap:10px}
+  .hint{font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+  .row{display:flex;align-items:center;gap:8px}
+  .labelrow{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+  .labelrow label{margin:0}
+  .clear{appearance:none;border:0;background:none;color:var(--muted);font-size:11px;cursor:pointer;padding:0}
+  .clear:hover:not(:disabled){color:var(--bad)}
+  .clear:disabled{opacity:.35;cursor:default}
+  .check{display:flex;align-items:center;font-size:12.5px;color:var(--text);cursor:pointer}
+  .btn{appearance:none;border:1px solid #cfd6de;background:#fff;color:var(--text);padding:7px 14px;border-radius:7px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:#f3f5f8}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.primary:hover{background:#1a63d4}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+  details.card summary{cursor:pointer;font-size:12.5px;font-weight:650;color:var(--muted);letter-spacing:.04em;list-style:none;margin:-15px -15px 0;padding:15px 15px 12px}
+  details.card summary::-webkit-details-marker{display:none}
+  details.card summary::after{content:"展开";float:right;font-weight:400;color:var(--brand);font-size:11.5px}
+  details.card[open] summary::after{content:"收起"}
+  details.card[open]{padding-bottom:4px}
+  details.card[open] summary{border-bottom:1px solid var(--line);margin-bottom:14px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .tabs{display:flex;gap:2px;padding:10px 12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .tabs button{appearance:none;border:0;background:transparent;padding:8px 13px;border-radius:8px 8px 0 0;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+  .tabs button.on{color:var(--brand);border-bottom-color:var(--brand);font-weight:600}
+  .tabs button:hover{background:#f4f6f9}
+  .runbar{display:flex;gap:10px;align-items:flex-end;padding:12px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .runbar .field{margin:0}
+  .runbar .grow{flex:1;min-width:120px}
+  .log{height:320px;overflow:auto;background:#0e1622;color:#d6dee8;font:12.5px/1.62 "Cascadia Mono",Consolas,"Courier New",monospace;padding:12px 14px;white-space:pre-wrap;word-break:break-word}
+  .log .empty{color:#7b8794}
+  .log .id{color:#8fa3bb}
+  .log .PASS{color:#5ddc8a}.log .FAIL{color:#ff7b72}.log .BLOCKED{color:#e3b341}.log .NOT_RUN{color:#8b949e}
+  .log .plain{color:#c9d4e0}
+  .result{padding:14px}
+  .summary{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .chip{border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-width:74px;background:#fbfcfd}
+  .chip span{display:block;font-size:11px;color:var(--muted)}
+  .chip b{font-size:19px;line-height:1.25}
+  .chip b.PASS{color:var(--ok)}.chip b.FAIL{color:var(--bad)}.chip b.BLOCKED{color:var(--warn)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #edf0f3;vertical-align:top}
+  th{background:#f8fafb;color:var(--muted);font-weight:600;position:sticky;top:0}
+  td.st{font-weight:650;white-space:nowrap}
+  td.st.PASS{color:var(--ok)}td.st.FAIL{color:var(--bad)}td.st.BLOCKED{color:var(--warn)}td.st.NOT_RUN{color:#8b949e}
+  td.ev{color:#2b3440}
+  td small{color:#8b949e}
+  .tablewrap{max-height:330px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+  .placeholder{color:var(--muted);font-size:12.5px;padding:6px 0}
+  .reports{margin-top:12px}
+  .reports a{display:block;font-size:12.5px;color:var(--brand);text-decoration:none;padding:3px 0}
+  .reports a:hover{text-decoration:underline}
+  .sep{color:#c9d0d8;margin:0 6px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">ASM 认证与准入测试台<small>本地界面 · 仅监听 127.0.0.1</small></div>
+  <div class="spacer"></div>
+  <div class="state" id="state">已加载配置</div>
+  <button class="btn" id="saveBtn">保存配置</button>
+  <button class="btn primary" id="testBtn">保存并预检</button>
+</header>
+
+<main>
+  <div>
+    <section class="card">
+      <h2>服务器连接</h2>
+      <div class="grid2">
+        <div class="field"><label for="sshHost">服务器 IP</label><input id="sshHost" placeholder="172.20.29.126" autocomplete="off"></div>
+        <div class="field"><label for="sshPort">SSH 端口</label><input id="sshPort" type="number" min="1" max="65535" placeholder="22"></div>
+      </div>
+      <div class="field"><label for="sshUser">SSH 账号</label><input id="sshUser" placeholder="root" autocomplete="off"></div>
+      <div class="field">
+        <div class="labelrow"><label for="sshPassword">SSH 密码</label><button class="clear" type="button" data-clear="ASM_SSH_PASSWORD" disabled>清除</button></div>
+        <input id="sshPassword" type="password" placeholder="未设置" autocomplete="new-password">
+        <div class="hint">密码用 Windows DPAPI 加密保存在本机 secrets.json，不写入配置文件。</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>认证账号</h2>
+      <div class="grid2">
+        <div class="field"><label for="localUser">本地测试账号</label><input id="localUser" placeholder="asmtest-user" autocomplete="off"></div>
+        <div class="field"><label for="localOption">Portal 认证方式</label><input id="localOption" placeholder="用户名密码"></div>
+      </div>
+      <div class="field">
+        <div class="labelrow"><label for="localPassword">本地账号密码</label><button class="clear" type="button" data-clear="ASM_TEST_USER_PASSWORD" disabled>清除</button></div>
+        <input id="localPassword" type="password" placeholder="未设置" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="logoutBeforeAuth">允许退出指定测试账号，验证阻断并在 AD 和本地账号之间切换</label>
+        <label class="check"><input type="checkbox" id="localCreate">认证前自动创建该本地账号</label>
+        <div class="hint">空账号或非 asmtest- 账号自动生成新名称，密码留空则随机生成。后台会话建号有效期约 4 小时。</div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="localUserRole">账号角色</label><input id="localUserRole" placeholder="角色名称"></div>
+        <div class="field"><label for="localUserDepartment">所属部门</label><input id="localUserDepartment" placeholder="部门名称或层级路径"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="adUser">AD 账号（后台记录名）</label><input id="adUser" placeholder="域账号" autocomplete="off"></div>
+        <div class="field"><label for="adOption">Portal 认证方式</label><input id="adOption" placeholder="AD域"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="adLogin">AD 登录名</label><input id="adLogin" placeholder="UPN，留空用账号" autocomplete="off"></div>
+        <div class="field">
+          <div class="labelrow"><label for="adPassword">AD 密码</label><button class="clear" type="button" data-clear="ASM_AD_TEST_PASSWORD" disabled>清除</button></div>
+          <input id="adPassword" type="password" placeholder="未设置" autocomplete="new-password">
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="feishuUser">飞书账号</label><input id="feishuUser" placeholder="飞书用户标识" autocomplete="off"></div>
+        <div class="field"><label for="feishuOption">Portal 认证方式</label><input id="feishuOption" placeholder="飞书认证"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>测试环境</h2>
+      <div class="grid2"><div class="field"><label for="adminAccount">管理员账号</label><input id="adminAccount" autocomplete="off"></div>
+ <div class="field"><div class="labelrow"><label for="adminPassword">管理员密码</label><button class="clear" type="button" data-clear="ASM_ADMIN_PASSWORD" disabled>清除</button></div><input id="adminPassword" type="password" autocomplete="new-password" placeholder="用于自动登录"></div></div>
+ <div class="field"><label for="adminCaFile">管理端证书 PEM 路径</label><input id="adminCaFile"></div><div class="field"><label for="adminUrl">ASM 管理端地址</label><input id="adminUrl" placeholder="https://172.20.29.126:8443" autocomplete="off"></div>
+      <div class="field">
+        <div class="labelrow"><label for="adminToken">管理端会话令牌（可选，优先使用）</label><button class="clear" type="button" data-clear="ASM_ADMIN_TOKEN" disabled>清除</button></div>
+        <input id="adminToken" type="password" placeholder="未设置" autocomplete="new-password">
+        <div class="hint">用于设备状态、安检与七天准入查询。</div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="terminalName">测试终端名</label><input id="terminalName" placeholder="WIN11-T1" autocomplete="off"></div>
+        <div class="field"><label for="deviceId">设备 ID</label><input id="deviceId" placeholder="DeviceID" autocomplete="off"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="sceneName">专用测试场景名</label><input id="sceneName" placeholder="asmtest- 开头"></div><div class="field"><label for="scenePriority">专用场景优先级</label><input id="scenePriority" type="number" placeholder="101 至 1999"></div><div class="field"><label for="sceneValues">场景预期 JSON</label><input id="sceneValues"></div><div class="field"><label for="expectedSceneId">预期场景 ID</label><input id="expectedSceneId" placeholder="留空仅检查稳定性"></div>
+        <div class="field"><label for="expectedDomainIds">预期可访问域 ID</label><input id="expectedDomainIds" placeholder="逗号分隔，空集合填 []"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="sourceIp">接入源 IP</label><input id="sourceIp" placeholder="192.168.10.20" autocomplete="off"></div>
+        <div class="field"><label for="targetIp">受控目标 IP</label><input id="targetIp" placeholder="10.0.0.8" autocomplete="off"></div>
+      </div>
+      <div class="grid3">
+        <div class="field"><label for="targetPort">目标端口</label><input id="targetPort" type="number" min="1" max="65535" placeholder="445"></div>
+        <div class="field"><label for="pollSeconds">轮询秒</label><input id="pollSeconds" type="number" min="1" max="3600" placeholder="5"></div>
+        <div class="field"><label for="timeoutSeconds">超时秒</label><input id="timeoutSeconds" type="number" min="1" max="86400" placeholder="300"></div>
+      </div>
+    </section>
+
+    <details class="card">
+      <summary>高级设置</summary>
+      <div class="grid2">
+        <div class="field"><label for="expectedVersion">ASM 版本</label><input id="expectedVersion" placeholder="6.0.6039.4770"></div>
+        <div class="field"><label for="expectedAgentVersion">客户端版本</label><input id="expectedAgentVersion" placeholder="留空只记录"></div>
+      </div>
+      <div class="field"><label for="portalUrl">Portal 地址</label><input id="portalUrl" placeholder="https://172.20.29.126" autocomplete="off"></div>
+      <div class="field"><label for="edgeDriverPath">msedgedriver 路径</label><input id="edgeDriverPath" placeholder="留空则从 PATH 查找"></div>
+      <div class="field"><label for="username">准入测试账号</label><input id="username" placeholder="与 Portal 登录账号一致" autocomplete="off"></div>
+      <div class="field"><label for="logDirectory">日志目录</label><input id="logDirectory" placeholder="/opt/SJRJ/InG/data/tmp/logs"></div>
+      <div class="grid2">
+        <div class="field"><label for="testIpPath">testIp 路径</label><input id="testIpPath" placeholder="/opt/SJRJ/InG/asm/sbin/testIp"></div>
+        <div class="field"><label for="versionFile">版本文件</label><input id="versionFile" placeholder="/opt/SJRJ/InG/etc/version.ini"></div>
+      </div>
+      <div class="grid3">
+        <div class="field"><label for="nacLogName">NAC 日志名</label><input id="nacLogName" placeholder="nacserviced.log"></div>
+        <div class="field"><label for="tasLogName">TAS 日志名</label><input id="tasLogName" placeholder="tas-serviced.log"></div>
+        <div class="field"><label for="brokerLogName">Broker 日志名</label><input id="brokerLogName" placeholder="eventbroker.log"></div>
+      </div>
+      <div class="field"><label for="sshKnownHosts">SSH 主机密钥文件</label><input id="sshKnownHosts" placeholder="留空使用 ~/.ssh/known_hosts"></div>
+    </details>
+  </div>
+
+  <div>
+    <div class="panel">
+      <div class="tabs" id="tabs">
+        <button data-mode="all" class="on">全部用例</button><button data-mode="preflight">环境预检</button>
+        <button data-mode="readiness">认证配置检查</button>
+        <button data-mode="create-user">用户创建</button><button data-mode="apply-scene">专用场景</button><button data-mode="driver">驱动安装</button>
+        <button data-mode="auth-api">接口认证</button><button data-mode="local-api">接口准入观察</button><button data-mode="local">浏览器入网</button><button data-mode="scene">场景核验</button><button data-mode="deploy">客户端部署</button>
+        <button data-mode="check">终端安检</button>
+        <button data-mode="authenticate">认证观察</button>
+        <button data-mode="suite">批量执行</button>
+      </div>
+      <label class="check"><input type="checkbox" id="syncClock">本次执行前将 ASM 服务器时间校准为本机时间（需 SSH 校时权限）</label>
+      <div class="runbar">
+        <div class="field" id="caseWrap" hidden>
+          <label for="caseSel">认证用例</label>
+          <select id="caseSel"></select>
+        </div>
+        <div class="field" id="howWrap" hidden>
+          <label for="howSel">执行方式</label>
+          <select id="howSel">
+            <option value="authenticate">自动提交凭据</option>
+            <option value="observe">手工完成认证</option>
+          </select>
+        </div>
+        <div class="field" id="expectWrap" hidden>
+          <label for="expectSel">期望安检结果</label>
+          <select id="expectSel">
+            <option value="fail">不通过（受限）</option>
+            <option value="pass">通过（放行）</option>
+          </select>
+        </div>
+        <div class="field grow" id="casesWrap" hidden>
+          <label for="casesInput">用例列表</label>
+          <input id="casesInput" value="AUTH-01,AUTH-03,AUTH-16" placeholder="AUTH-01,AUTH-03,AUTH-16">
+        </div>
+        <div class="hint" id="modeHint" style="flex:1;min-width:160px;align-self:center"></div>
+        <button class="btn" id="singleBtn" hidden>仅执行当前项</button>
+        <button class="btn primary" id="runBtn" title="执行全部用例">开始执行</button>
+      </div>
+      <div class="log" id="log"><span class="empty">等待执行。左侧填写服务器地址与账号后，点“保存并预检”即可验证连通性。</span></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <div class="result">
+        <div class="summary" id="summary"></div>
+        <div class="placeholder" id="placeholder">执行结束后这里显示本次逐项结果。</div>
+        <div class="tablewrap" id="tablewrap" hidden>
+          <table id="resultTable"><thead><tr><th style="width:96px">用例</th><th style="width:170px">检查项</th><th style="width:78px">状态</th><th>证据</th></tr></thead><tbody id="resultBody"></tbody></table>
+        </div>
+        <div class="reports" id="reports"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  var CASES = [
+    ["AUTH-01", "AUTH-01 本地用户名密码"],
+    ["AUTH-03", "AUTH-03 AD 域账号密码"],
+    ["AUTH-16", "AUTH-16 飞书"],
+    ["AUTH-02", "AUTH-02 本地密码错误（负向）"],
+    ["AUTH-04", "AUTH-04 AD 密码错误（负向）"],
+    ["AUTH-05", "AUTH-05 AD 单点登录"],
+    ["AUTH-06", "AUTH-06 UKey"],
+    ["AUTH-08", "AUTH-08 短信"],
+    ["AUTH-10", "AUTH-10 指纹"],
+    ["AUTH-12", "AUTH-12 用户二维码"],
+    ["AUTH-14", "AUTH-14 钉钉"],
+    ["AUTH-15", "AUTH-15 企业微信"]
+  ];
+  var TEXT_FIELDS = ["sceneName","sceneValues","adminCaFile","adminAccount","adminUrl", "expectedVersion", "expectedAgentVersion", "sshHost", "sshUser",
+    "expectedSceneId", "expectedDomainIds", "terminalName", "deviceId", "sourceIp", "targetIp", "portalUrl", "edgeDriverPath", "username",
+    "logDirectory", "testIpPath", "versionFile", "sshKnownHosts",
+    "localUser", "localOption", "localUserRole", "localUserDepartment", "adUser", "adLogin", "adOption",
+    "feishuUser", "feishuOption", "nacLogName", "tasLogName", "brokerLogName"];
+  var NUM_FIELDS = ["scenePriority","sshPort", "targetPort", "pollSeconds", "timeoutSeconds"];
+  var SECRETS = [
+    { input: "adminPassword", env: "ASM_ADMIN_PASSWORD" },
+    { input: "sshPassword", env: "ASM_SSH_PASSWORD" },
+    { input: "localPassword", env: "ASM_TEST_USER_PASSWORD" },
+    { input: "adPassword", env: "ASM_AD_TEST_PASSWORD" },
+    { input: "adminToken", env: "ASM_ADMIN_TOKEN" }
+  ];
+  var MODE_HINTS = {
+    all: "依次检查环境、测试用户和场景，再执行 AD 域和本地认证。两种身份分别核验安检、放行、快照和两轮准入。切换账号时短暂断网，结束后保留本地会话。",
+    preflight: "校验 SSH 登录、服务端版本、testIp、三类日志，以及本机到管理端、Portal 和 Edge 驱动的可用性。",
+    readiness: "离线列出本机、服务端配置和三种身份的缺项，不提交账号或连接服务器。",
+    "create-user":"使用指定的 asmtest- 账号创建用户，已有账号不覆盖。",
+    "apply-scene":"创建仅匹配本机的禁用测试场景，已有同名场景不覆盖。",
+    driver: "按本机 Edge 主版本下载匹配的 msedgedriver，装到 tools 目录供自动认证使用。",
+    "auth-api": "纯 HTTP 校验本地密码和新会话，不退出账号，不要求完成客户端安检。",
+    "local-api": "纯 HTTP 认证并观察 networkTest。此模式无法唤起小助手，需要独立上报安检。",
+    local: "使用本地账号重新认证并核对场景、部署、安检及网络状态。无需 SSH，已在线时会点击重新入网。",
+    scene: "只读核对场景参数和本机命中的安全域。",
+    deploy: "读取设备安装状态与客户端版本，与期望版本比对，要求设备在线。",
+    check: "按期望结果核对安检汇总、逐项明细与源 IP 放行状态。",
+    authenticate: "自动提交凭据或由你手工完成认证，随后观察准入放行、两轮周期与事件链路。",
+    suite: "请按提示退出上一账号。连续两次确认恢复受限后自动开始下一条，飞书需扫码。"
+  };
+
+  var mode = "all";
+  var busy = false;
+  var loaded = false;
+  var secretState = {};
+  var $ = function (id) { return document.getElementById(id); };
+
+  function setState(text, kind) {
+    var el = $("state");
+    el.textContent = text;
+    el.className = "state" + (kind ? " " + kind : "");
+  }
+
+  function renderSecrets() {
+    SECRETS.forEach(function (item) {
+      var saved = !!secretState[item.env];
+      $(item.input).placeholder = saved ? "已保存，留空表示不修改" : "未设置";
+      var button = document.querySelector("[data-clear='" + item.env + "']");
+      if (button) button.disabled = !saved;
+    });
+  }
+
+  function fill(config, secrets) {
+    TEXT_FIELDS.forEach(function (key) { if ($(key)) $(key).value = config[key] || ""; });
+    NUM_FIELDS.forEach(function (key) { if ($(key)) $(key).value = config[key] || ""; });
+    $("logoutBeforeAuth").checked=!!config.logoutBeforeAuth;
+    $("localCreate").checked = !!config.localCreate;
+    secretState = secrets || {};
+    renderSecrets();
+  }
+
+  function collect() {
+    var config = {};
+    TEXT_FIELDS.forEach(function (key) { if ($(key)) config[key] = $(key).value.trim(); });
+    NUM_FIELDS.forEach(function (key) { if ($(key)) config[key] = parseInt($(key).value, 10) || 0; });
+    config.logoutBeforeAuth=$("logoutBeforeAuth").checked;
+    config.localCreate = $("localCreate").checked;
+    var secrets = {};
+    SECRETS.forEach(function (item) {
+      var value = $(item.input).value;
+      if (value) secrets[item.env] = value;
+    });
+    return { config: config, secrets: secrets };
+  }
+
+  function api(path, body) {
+    var opts = { method: body === undefined ? "GET" : "POST", headers: {} };
+    if (body !== undefined) {
+      opts.body = JSON.stringify(body);
+      opts.headers["Content-Type"] = "application/json";
+    }
+    return fetch(path, opts).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+        return data;
+      });
+    });
+  }
+
+  function save(quiet) {
+    if (!loaded) {
+      var reason = new Error("尚未读取到现有配置，请刷新页面后再保存");
+      setState(reason.message, "err");
+      return Promise.reject(reason);
+    }
+    return api("/api/config", collect()).then(function (data) {
+      if (data.secrets) {
+        secretState = data.secrets;
+        renderSecrets();
+        SECRETS.forEach(function (item) { $(item.input).value = ""; });
+      }
+      if (!quiet) setState("配置已保存到 config.local.json", "ok");
+      return data;
+    }).catch(function (err) {
+      setState("保存失败：" + err.message, "err");
+      throw err;
+    });
+  }
+
+  function load() {
+    return api("/api/state").then(function (data) {
+      fill(data.config, data.secrets);
+      loaded = true;
+      loadReports();
+      if (data.running) setState("有任务正在运行", "");
+    }).catch(function (err) {
+      setState("读取配置失败：" + err.message, "err");
+    });
+  }
+
+  function loadReports() {
+    api("/api/reports").then(function (list) {
+      var box = $("reports");
+      if (!list || !list.length) { box.innerHTML = ""; return; }
+      box.innerHTML = "<div class='hint' style='margin-bottom:2px'>最近报告</div>" +
+        list.map(function (item) {
+          return "<a href='" + item.url + "' target='_blank'>" + item.name +
+            "<span class='sep'>·</span><span style='color:var(--muted)'>" + item.summary + "</span></a>";
+        }).join("");
+    });
+  }
+
+  function lineClass(text) {
+    var match = /^(\S+)\s+(PASS|FAIL|BLOCKED|NOT_RUN)\b/.exec(text);
+    return match ? match[2] : "";
+  }
+
+  function appendLine(text) {
+    var log = $("log");
+    var empty = log.querySelector(".empty");
+    if (empty) empty.remove();
+    var row = document.createElement("div");
+    var kind = lineClass(text);
+    if (kind) {
+      var parts = text.split(" ");
+      var id = document.createElement("span");
+      id.className = "id";
+      id.textContent = parts[0] + " ";
+      var status = document.createElement("span");
+      status.className = kind;
+      status.textContent = parts[1] + " ";
+      var rest = document.createElement("span");
+      rest.className = "plain";
+      rest.textContent = parts.slice(2).join(" ");
+      row.appendChild(id);
+      row.appendChild(status);
+      row.appendChild(rest);
+    } else {
+      row.className = "plain";
+      row.textContent = text;
+    }
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function fmtTime(value) {
+    if (!value) return "";
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return String(value);
+    return date.toLocaleString("zh-CN", { hour12: false });
+  }
+
+  function showResult(data) {
+    var s = data.Summary || data.summary || { Pass: 0, Fail: 0, Blocked: 0, NotRun: 0 };
+    $("summary").innerHTML =
+      "<div class='chip'><span>通过</span><b class='PASS'>" + s.Pass + "</b></div>" +
+      "<div class='chip'><span>失败</span><b class='FAIL'>" + s.Fail + "</b></div>" +
+      "<div class='chip'><span>阻塞</span><b class='BLOCKED'>" + s.Blocked + "</b></div>" +
+      "<div class='chip'><span>未执行</span><b>" + s.NotRun + "</b></div>";
+    var steps = data.Steps || data.steps || [];
+    if(data.Mode==="all") $("summary").insertAdjacentHTML("beforeend","<div class=hint>以上为检查项统计，包含环境检查和分阶段验证。依赖外部身份或设备的用例请查看阻塞原因。</div>");
+    if (!steps.length) { $("tablewrap").hidden = true; $("placeholder").hidden = false; return; }
+    $("placeholder").hidden = true;
+    $("tablewrap").hidden = false;
+    $("resultBody").innerHTML = steps.map(function (step) {
+      var evidence = String(step.Evidence || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      return "<tr><td>" + (step.Case ? step.Case+" / "+step.ID : step.ID) + "</td><td>" + step.Name +
+        "</td><td class='st " + step.Status + "'>" + step.Status +
+        "</td><td class='ev'>" + evidence + "<br><small>" + fmtTime(step.Time) + "</small></td></tr>";
+    }).join("");
+  }
+
+  function startJob(payload) {
+    if (busy) return;
+    busy = true;
+    $("singleBtn").disabled=true;
+    $("testBtn").disabled=true;
+    $("runBtn").disabled = true;
+    $("runBtn").textContent = "执行中…";
+    $("log").innerHTML = "";
+    setState("正在执行：" + payload.mode, "");
+    $("summary").innerHTML = "";
+    $("tablewrap").hidden = true;
+    $("placeholder").hidden = false;
+    appendLine("开始执行 " + payload.mode + (payload.case ? " " + payload.case : "") + " …");
+
+    api("/api/run", payload).then(function (data) {
+      var source = new EventSource("/api/job?id=" + encodeURIComponent(data.id));
+      source.onmessage = function (event) { appendLine(event.data); };
+      source.addEventListener("done", function (event) {
+        source.close();
+        busy = false;
+        $("runBtn").disabled = false;
+        syncOptions();
+        var result = {};
+        try { result = JSON.parse(event.data); } catch (e) {}
+        if (result.error) {
+          setState("执行出错：" + result.error, "err");
+          appendLine("执行出错：" + result.error);
+          return;
+        }
+        showResult(result.report || {});
+        var verdict = result.code === 0 ? "全部通过" : (result.code === 1 ? "存在失败项" : "存在阻塞项");
+        setState(verdict + "，报告已写入 " + (result.dir || ""), result.code === 0 ? "ok" : "");
+        if (result.url) {
+          var link = document.createElement("div");
+          link.className = "plain";
+          link.innerHTML = "报告：<a style='color:#6fa8ff' href='" + result.url + "' target='_blank'>打开 report.html</a>";
+          $("log").appendChild(link);
+        }
+        loadReports();
+      });
+      source.onerror = function () {
+        source.close();
+        busy = false;
+        $("runBtn").disabled = false;
+        syncOptions();
+        setState("日志连接中断，请查看报告", "err");
+      };
+    }).catch(function (err) {
+      busy = false;
+      $("runBtn").disabled = false;
+      syncOptions();
+      setState(err.message, "err");
+      appendLine("启动失败：" + err.message);
+    });
+  }
+
+  function syncOptions() {
+    $("singleBtn").disabled=busy;
+    $("testBtn").disabled=busy;
+    $("singleBtn").hidden=mode==="all";
+    $("runBtn").textContent=mode==="all"?"开始执行":"开始执行全部";
+    $("caseWrap").hidden = mode !== "authenticate";
+    $("howWrap").hidden = mode !== "authenticate";
+    $("expectWrap").hidden = mode !== "check";
+    $("casesWrap").hidden = mode !== "suite";
+    $("modeHint").textContent = MODE_HINTS[mode] || "";
+    var tabs = document.querySelectorAll("#tabs button");
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].className = tabs[i].dataset.mode === mode ? "on" : "";
+    }
+  }
+
+  function bindTabs() {
+    $("tabs").addEventListener("click", function (event) {
+      var button = event.target.closest("button[data-mode]");
+      if (!button || busy) return;
+      mode = button.dataset.mode;
+      syncOptions();
+    });
+  }
+
+  function bindActions() {
+    $("saveBtn").onclick = function () { save(false).catch(function () {}); };
+    $("testBtn").onclick = function () {
+      save(true).then(function () { syncOptions(); startJob({ mode: "preflight" }); }).catch(function () {});
+    };
+    $("runBtn").onclick = function () { if(!busy){mode="all";syncOptions();submitMode();} };
+    $("singleBtn").onclick = submitMode;
+    function submitMode() {
+      if(busy)return;
+      var payload = { mode: mode, syncClock:$("syncClock").checked }; $("syncClock").checked=false;
+      if (mode === "authenticate") {
+        payload.mode = $("howSel").value;
+        payload.case = $("caseSel").value;
+      }
+      if (mode === "check") payload.expect = $("expectSel").value;
+      if (mode === "suite") payload.cases = $("casesInput").value.trim();
+      save(true).then(function () { startJob(payload); }).catch(function () {});
+    };
+    document.addEventListener("click", function (event) {
+      var button = event.target.closest(".clear[data-clear]");
+      if (!button || button.disabled) return;
+      var name = button.dataset.clear;
+      api("/api/secret/clear", { name: name }).then(function () {
+        secretState[name] = false;
+        renderSecrets();
+        setState("已清除已保存的凭据", "ok");
+      }).catch(function (err) { setState(err.message, "err"); });
+    });
+  }
+
+  function init() {
+    $("caseSel").innerHTML = CASES.map(function (item) {
+      return "<option value='" + item[0] + "'>" + item[1] + "</option>";
+    }).join("");
+    bindTabs();
+    bindActions();
+    syncOptions();
+    load();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

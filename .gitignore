@@ -1,0 +1,10 @@
+/dist/
+/outputs/
+/config.local.json
+/secrets.json
+/.workbuddy/
+/ASM-对话记录.md
+/ASM-环境预检报告.md
+/certs/
+/tools/msedgedriver.exe
+/live_tmp_test.go

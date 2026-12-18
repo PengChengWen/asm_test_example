@@ -1,0 +1,71 @@
+{
+  "adminUrl": "https://172.20.29.126:8443",
+  "expectedVersion": "6.0.6039.4770",
+  "expectedAgentVersion": "",
+  "expectedSceneId": "",
+  "expectedDomainIds": "",
+  "adminAccount": "admin",
+  "adminPasswordEnv": "ASM_ADMIN_PASSWORD",
+  "adminTokenEnv": "ASM_ADMIN_TOKEN",
+  "portalUrl": "http://172.20.29.126/access/ui/index.html?index_redirec=1&ascid=11:11:11:11:11:11&basip=clean&isAuth=1",
+  "adminCaFile": "",
+  "logoutBeforeAuth": false,
+  "expectedScene": {"auth":"1","agent":"1","installClientFirst":"0","policy":"1","beforeRegion":"4","afterRegion":"3"},
+  "sceneName": "",
+  "scenePriority": 0,
+  "installerPath": "",
+  "installerSHA256": "",
+  "installerArgs": [],
+  "edgeDriverPath": "",
+  "sshAddress": "172.20.29.126:22",
+  "sshUser": "root",
+  "sshKnownHosts": "",
+  "sshPasswordEnv": "ASM_SSH_PASSWORD",
+  "logDirectory": "/opt/SJRJ/InG/data/tmp/logs",
+  "testIpPath": "/opt/SJRJ/InG/asm/sbin/testIp",
+  "versionFile": "/opt/SJRJ/InG/etc/version.ini",
+  "nacLogName": "nacserviced.log",
+  "tasLogName": "tas-serviced.log",
+  "brokerLogName": "eventbroker.log",
+  "terminalName": "",
+  "sourceIp": "",
+  "targetIp": "",
+  "targetPort": 445,
+  "deviceId": "",
+  "username": "",
+  "clientTokenEnv": "ASM_CLIENT_TOKEN",
+  "localUserPasswordEnv": "ASM_TEST_USER_PASSWORD",
+  "localUserRole": "",
+  "localUserDepartment": "",
+  "pollSeconds": 5,
+  "timeoutSeconds": 900,
+  "authProfiles": {
+    "AUTH-01": {
+      "username": "",
+      "optionLabel": "用户名密码",
+      "passwordEnv": "ASM_TEST_USER_PASSWORD",
+      "createLocalUser": false
+    },
+    "AUTH-02": {
+      "username": "",
+      "optionLabel": "用户名密码",
+      "passwordEnv": "ASM_TEST_USER_PASSWORD"
+    },
+    "AUTH-03": {
+      "username": "",
+      "loginUsername": "",
+      "optionLabel": "AD域",
+      "passwordEnv": "ASM_AD_TEST_PASSWORD"
+    },
+    "AUTH-04": {
+      "username": "",
+      "loginUsername": "",
+      "optionLabel": "AD域",
+      "passwordEnv": "ASM_AD_TEST_PASSWORD"
+    },
+    "AUTH-16": {
+      "username": "",
+      "optionLabel": "飞书认证"
+    }
+  }
+}
